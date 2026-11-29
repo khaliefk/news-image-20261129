@@ -238,7 +238,7 @@ const panels: Panel[] = [
   {
     tint: [204, 228, 222], accent: [0, 105, 92],
     headline: 'TAIWAN: KMT WINS, NUCLEAR YES',
-    summary: 'KMT takes 11 of 22 local posts; nuclear restart referendum passes 62%.',
+    summary: 'Results out early today: KMT takes 11 of 22; nuclear restart passes 62%.',
     source: 'Source: The Economist',
     draw: (x, y, w, h) => {
       // rising sun over a ballot slip
@@ -254,23 +254,24 @@ const panels: Panel[] = [
     },
   },
   {
-    tint: [240, 214, 196], accent: [160, 82, 45],
-    headline: 'SCHOOL BLAST KILLS 10 IN AFGHANISTAN',
-    summary: 'Depot blast beside a school in Kunar: 10 dead, 110 hurt, most children.',
-    source: 'Source: The Hindu',
+    tint: [244, 226, 210], accent: [150, 60, 30],
+    headline: 'BANGLADESH LOCKDOWN BEGINS',
+    summary: 'Awami League 2-day shutdown starts today; 120 guard platoons deployed.',
+    source: 'Source: The Business Standard',
     draw: (x, y, w, h) => {
-      // schoolhouse with a warning triangle
-      fillRect(x + 30, y + 30, 120, 44, [120, 72, 50]);
-      fillTriangle(x + 24, y + 30, x + 90, y + 6, x + 156, y + 30, [90, 50, 30]);
-      fillRect(x + 82, y + 50, 16, 24, WHITE);
-      fillTriangle(x + 210, y + 12, x + 250, y + 74, x + 170, y + 74, [255, 176, 0]);
-      drawText('!', x + 204, y + 34, 4, [26, 26, 26]);
+      // roadblock barrier: two posts + striped bar
+      fillRect(x + 30, y + 16, 12, 56, [60, 60, 60]);
+      fillRect(x + 240, y + 16, 12, 56, [60, 60, 60]);
+      for (let i = 0; i < 6; i++) {
+        fillRect(x + 30 + i * 35, y + 30, 35, 18, i % 2 === 0 ? [178, 34, 34] : WHITE);
+      }
+      fillRect(x + 30, y + 66, 222, 6, [60, 60, 60]);
     },
   },
   {
     tint: [214, 232, 196], accent: [46, 125, 50],
-    headline: 'SPAIN INTO DAVIS CUP FINAL',
-    summary: 'Spain beats Britain 2-0 in Bologna; final vs Italy today, 15:00 CET.',
+    headline: 'DAVIS CUP FINAL TODAY',
+    summary: 'Italy host Spain in Bologna, 15:00 CET; holders chase 4th straight title.',
     source: 'Source: The Hindu',
     draw: (x, y, w, h) => {
       // tennis ball with seams
@@ -279,34 +280,44 @@ const panels: Panel[] = [
       drawLine(x + 66, y + 40, x + 52, y + 62, WHITE, 4);
       drawLine(x + 108, y + 22, x + 94, y + 40, WHITE, 4);
       drawLine(x + 94, y + 40, x + 108, y + 62, WHITE, 4);
-      drawText('2-0', x + 150, y + 26, 5, [46, 125, 50]);
+      drawText('FINAL', x + 150, y + 26, 5, [46, 125, 50]);
     },
   },
   {
     tint: [222, 226, 238], accent: [40, 53, 147],
-    headline: 'M5.0 QUAKE RATTLES LOS ANGELES',
-    summary: 'Magnitude 5.0 quake off California coast; tremors felt across LA.',
-    source: 'Source: USGS',
+    headline: 'QATAR GP RACE TODAY',
+    summary: 'Russell on pole for 57 laps tonight; champion Antonelli second.',
+    source: 'Source: Reuters',
     draw: (x, y, w, h) => {
-      // seismograph zigzag
-      const pts: [number, number][] = [[0, 44], [30, 44], [44, 14], [58, 74], [72, 24], [86, 64], [100, 44], [130, 44], [144, 20], [158, 68], [172, 44], [220, 44]];
-      for (let i = 0; i < pts.length - 1; i++) {
-        drawLine(x + 30 + pts[i]![0], y + pts[i]![1], x + 30 + pts[i + 1]![0], y + pts[i + 1]![1], [40, 53, 147], 3);
+      // checkered flag
+      fillRect(x + 28, y + 8, 6, 70, [60, 60, 60]);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+          fillRect(x + 34 + c * 16, y + 10 + r * 16, 16, 16, (r + c) % 2 === 0 ? INK : WHITE);
+        }
       }
-      drawText('5.0', x + 280, y + 26, 5, [40, 53, 147]);
+      // race car
+      fillRect(x + 130, y + 46, 120, 14, [178, 34, 34]);
+      fillTriangle(x + 250, y + 46, x + 272, y + 53, x + 250, y + 60, [178, 34, 34]);
+      fillRect(x + 178, y + 36, 30, 12, INK);
+      fillRect(x + 122, y + 32, 10, 16, [178, 34, 34]);
+      fillCircle(x + 158, y + 62, 10, INK);
+      fillCircle(x + 232, y + 62, 10, INK);
     },
   },
   {
     tint: [228, 220, 240], accent: [74, 20, 140],
-    headline: 'NETANYAHU OFFERS RIVAL TOP JOB',
-    summary: 'Unity talks: Eisenkot to serve first as PM in rotation deal.',
-    source: 'Source: BBC',
+    headline: 'MILLIONS HEAD HOME TODAY',
+    summary: 'Sunday set to be the busiest US travel day; TSA may screen 3m+ flyers.',
+    source: 'Source: TSA',
     draw: (x, y, w, h) => {
-      // parliament: columns and dome
-      fillRect(x + 30, y + 56, 140, 18, [74, 20, 140]);
-      for (let i = 0; i < 4; i++) fillRect(x + 36 + i * 34, y + 22, 12, 34, [74, 20, 140]);
-      fillTriangle(x + 24, y + 22, x + 100, y + 2, x + 176, y + 22, [74, 20, 140]);
-      drawText('PM', x + 200, y + 26, 5, [74, 20, 140]);
+      // side-view airliner
+      fillTriangle(x + 46, y + 40, x + 66, y + 12, x + 76, y + 40, [40, 53, 147]);
+      fillRect(x + 40, y + 40, 200, 16, [40, 53, 147]);
+      fillTriangle(x + 240, y + 40, x + 268, y + 48, x + 240, y + 56, [40, 53, 147]);
+      fillTriangle(x + 36, y + 40, x + 18, y + 48, x + 36, y + 56, [40, 53, 147]);
+      fillTriangle(x + 128, y + 52, x + 168, y + 78, x + 108, y + 52, [30, 40, 120]);
+      for (let i = 0; i < 5; i++) fillRect(x + 62 + i * 28, y + 44, 14, 6, WHITE);
     },
   },
 ];
@@ -336,7 +347,7 @@ for (let i = 0; i < panels.length; i++) {
 }
 
 // Footer
-const foot = 'Sources: Reuters - The Economist - The Hindu - BBC - USGS - India Today';
+const foot = 'Sources: Reuters - The Economist - The Business Standard - The Hindu - TSA';
 drawText(foot, (W - textWidth(foot, 2)) / 2, 992, 2, GREY);
 
 // ---------- write ----------

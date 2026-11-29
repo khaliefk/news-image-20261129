@@ -7,11 +7,11 @@
 One image summing up the world news of Sunday 29 November 2026: six real stories, each with its source.
 
 1. **Spain votes in snap poll** — snap general election, 38.7m voters, 350 seats, polls 09:00-20:00 CET. (Reuters)
-2. **Taiwan: KMT wins, nuclear yes** — KMT takes 11 of 22 local posts; nuclear restart referendum passes 62%. (The Economist)
-3. **School blast kills 10 in Afghanistan** — depot blast beside a school in Kunar: 10 dead, 110 hurt, most children. (The Hindu)
-4. **Spain into Davis Cup final** — Spain beats Britain 2-0 in Bologna; final vs Italy today, 15:00 CET. (The Hindu)
-5. **M5.0 quake rattles Los Angeles** — magnitude 5.0 quake off California coast; tremors felt across LA. (USGS)
-6. **Netanyahu offers rival top job** — unity talks: Eisenkot to serve first as PM in rotation deal. (BBC)
+2. **Taiwan: KMT wins, nuclear yes** — results out early today: KMT takes 11 of 22; nuclear restart passes 62%. (The Economist)
+3. **Bangladesh lockdown begins** — Awami League 2-day shutdown starts today; 120 guard platoons deployed. (The Business Standard)
+4. **Davis Cup final today** — Italy host Spain in Bologna, 15:00 CET; holders chase 4th straight title. (The Hindu)
+5. **Qatar GP race today** — Russell on pole for 57 laps tonight; champion Antonelli second. (Reuters)
+6. **Millions head home today** — Sunday set to be the busiest US travel day; TSA may screen 3m+ flyers. (TSA)
 
 ## How it works
 
