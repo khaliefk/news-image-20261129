@@ -1,358 +1,408 @@
-// news-image-20261129 entry program (Node 22, standard library only).
-// Draws a newspaper front page summing up the world news of
-// Sunday 29 November 2026: six real stories, each with a headline,
-// a short summary and its source, and writes it as a 1024x1024 PNG
-// to the output directory. Deterministic: the same bytes every run.
-//
-// Run locally with:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+import { writeFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { deflateSync } from 'node:zlib';
+// One-day world news front page, 29 November 2026.
+// Draws a 1024x1024 newspaper with six stories, then writes entry.png
+// next to this file (or into $MAKEFUN_OUTPUT_DIR when the grader sets it).
 
 const W = 1024;
 const H = 1024;
+const img = new Uint8Array(W * H * 3);
 
-// ---------- colour ----------
-type RGB = [number, number, number];
-const PAPER: RGB = [246, 241, 230];
-const NAVY: RGB = [22, 35, 63];
-const GOLD: RGB = [201, 162, 39];
-const INK: RGB = [26, 26, 26];
-const BODY: RGB = [51, 51, 51];
-const GREY: RGB = [102, 102, 102];
-const WHITE: RGB = [255, 255, 255];
-const RED: RGB = [139, 26, 26];
-const BORDER: RGB = [201, 194, 178];
+const PAPER = [250, 245, 236];
+const INK = [26, 26, 26];
+const SOFT = [96, 90, 78];
+const RULE = [178, 168, 150];
 
-// ---------- framebuffer ----------
-const px = new Uint8Array(W * H * 3);
-function fillRect(x: number, y: number, w: number, h: number, c: RGB): void {
-  x = Math.floor(x); y = Math.floor(y);
-  const x0 = Math.max(0, x), y0 = Math.max(0, y);
-  const x1 = Math.min(W, x + w), y1 = Math.min(H, y + h);
-  for (let yy = y0; yy < y1; yy++) {
-    let o = (yy * W + x0) * 3;
-    for (let xx = x0; xx < x1; xx++, o += 3) {
-      px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2];
+function setPx(x, y, c) {
+  if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const i = (y * W + x) * 3;
+  img[i] = c[0];
+  img[i + 1] = c[1];
+  img[i + 2] = c[2];
+}
+
+function rect(x, y, w, h, c) {
+  for (let yy = y; yy < y + h; yy++) {
+    for (let xx = x; xx < x + w; xx++) setPx(xx, yy, c);
+  }
+}
+
+function hline(x, y, w, c, t = 1) {
+  rect(x, y, w, t, c);
+}
+
+function vline(x, y, h, c, t = 1) {
+  rect(x, y, t, h, c);
+}
+
+function circle(cx, cy, r, c) {
+  for (let yy = cy - r; yy <= cy + r; yy++) {
+    for (let xx = cx - r; xx <= cx + r; xx++) {
+      const dx = xx - cx;
+      const dy = yy - cy;
+      if (dx * dx + dy * dy <= r * r) setPx(xx, yy, c);
     }
   }
 }
-function setPx(x: number, y: number, c: RGB): void {
-  if (x < 0 || y < 0 || x >= W || y >= H) return;
-  const o = (y * W + x) * 3;
-  px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2];
-}
-function drawLine(x0: number, y0: number, x1: number, y1: number, c: RGB, th = 1): void {
-  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
-  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-  let err = dx - dy, x = x0, y = y0;
-  for (let i = 0; i < 4000; i++) {
-    for (let t = 0; t < th; t++) { setPx(x, y + t, c); setPx(x + t, y, c); }
-    if (x === x1 && y === y1) break;
-    const e2 = 2 * err;
-    if (e2 > -dy) { err -= dy; x += sx; }
-    if (e2 < dx) { err += dx; y += sy; }
+
+function ring(cx, cy, r, t, c) {
+  for (let yy = cy - r; yy <= cy + r; yy++) {
+    for (let xx = cx - r; xx <= cx + r; xx++) {
+      const d = Math.sqrt((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy));
+      if (d <= r && d >= r - t) setPx(xx, yy, c);
+    }
   }
 }
-function fillCircle(cx: number, cy: number, r: number, c: RGB): void {
-  for (let yy = -r; yy <= r; yy++) {
-    const half = Math.floor(Math.sqrt(r * r - yy * yy));
-    for (let xx = -half; xx <= half; xx++) setPx(cx + xx, cy + yy, c);
-  }
-}
-function fillTriangle(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, c: RGB): void {
-  const minX = Math.min(x0, x1, x2), maxX = Math.max(x0, x1, x2);
-  const minY = Math.min(y0, y1, y2), maxY = Math.max(y0, y1, y2);
-  const d = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => (x - bx) * (ay - by) - (ax - bx) * (y - by);
+
+function tri(x1, y1, x2, y2, x3, y3, c) {
+  const minX = Math.min(x1, x2, x3);
+  const maxX = Math.max(x1, x2, x3);
+  const minY = Math.min(y1, y2, y3);
+  const maxY = Math.max(y1, y2, y3);
+  const d = (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
+  if (d === 0) return;
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
-      const d0 = d(x, y, x0, y0, x1, y1), d1 = d(x, y, x1, y1, x2, y2), d2 = d(x, y, x2, y2, x0, y0);
-      const neg = (d0 < 0 || d1 < 0 || d2 < 0), pos = (d0 > 0 || d1 > 0 || d2 > 0);
-      if (!(neg && pos)) setPx(x, y, c);
+      const a = ((x2 - x) * (y3 - y) - (y2 - y) * (x3 - x)) / d;
+      const b = ((x3 - x) * (y1 - y) - (y3 - y) * (x1 - x)) / d;
+      if (a >= 0 && b >= 0 && 1 - a - b >= 0) setPx(x, y, c);
     }
   }
 }
 
-// ---------- 5x7 bitmap font ----------
-const FONT: Record<string, string[]> = {
-  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
-  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
-  C: ['.####', '#....', '#....', '#....', '#....', '#....', '.####'],
-  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
-  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
-  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
-  G: ['.####', '#....', '#....', '#.###', '#...#', '#...#', '.###.'],
-  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
-  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
-  J: ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
-  K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
-  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
-  M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
-  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
-  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
-  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
-  Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
-  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
-  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
-  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
-  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
-  V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
-  W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
-  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
-  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
-  Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
-  '0': ['.###.', '#..##', '#.#.#', '##..#', '#...#', '#...#', '.###.'],
-  '1': ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
-  '2': ['.###.', '#...#', '....#', '...#.', '..#..', '.#...', '#####'],
-  '3': ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
-  '4': ['...#.', '..##.', '.#.#.', '#..#.', '#####', '...#.', '...#.'],
-  '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
-  '6': ['.###.', '#....', '#....', '####.', '#...#', '#...#', '.###.'],
-  '7': ['#####', '....#', '...#.', '..#..', '..#..', '..#..', '..#..'],
-  '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
-  '9': ['.###.', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
-  ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
-  '.': ['.....', '.....', '.....', '.....', '.....', '.##..', '.##..'],
-  ',': ['.....', '.....', '.....', '.....', '.##..', '.##..', '.#...'],
-  ':': ['.....', '.##..', '.##..', '.....', '.##..', '.##..', '.....'],
-  ';': ['.....', '.##..', '.##..', '.....', '.##..', '.##..', '.#...'],
-  "'": ['..#..', '..#..', '.#...', '.....', '.....', '.....', '.....'],
-  '-': ['.....', '.....', '.....', '#####', '.....', '.....', '.....'],
-  '(': ['...##', '..#..', '.#...', '.#...', '.#...', '..#..', '...##'],
-  ')': ['##...', '..#..', '...#.', '...#.', '...#.', '..#..', '##...'],
-  '/': ['....#', '...#.', '...#.', '..#..', '.#...', '.#...', '#....'],
-  '%': ['##..#', '##.#.', '...#.', '..#..', '.#...', '#.##.', '#..##'],
-  '+': ['.....', '..#..', '..#..', '#####', '..#..', '..#..', '.....'],
-  '&': ['.##..', '#..#.', '#..#.', '.#...', '#.#.#', '#..#.', '.##.#'],
-  '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..'],
-  '?': ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'],
+function line(x1, y1, x2, y2, c, t = 1) {
+  const dx = Math.abs(x2 - x1);
+  const dy = Math.abs(y2 - y1);
+  const sx = x1 < x2 ? 1 : -1;
+  const sy = y1 < y2 ? 1 : -1;
+  let err = dx - dy;
+  let x = x1;
+  let y = y1;
+  const half = Math.floor(t / 2);
+  for (;;) {
+    for (let a = -half; a <= half; a++) {
+      for (let b = -half; b <= half; b++) setPx(x + a, y + b, c);
+    }
+    if (x === x2 && y === y2) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      x += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y += sy;
+    }
+  }
+}
+
+// ---------- 5x7 bitmap font (own patterns) ----------
+const GLYPHS = {
+  A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+  B: ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+  C: [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+  D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+  F: ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+  G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"],
+  H: ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+  I: [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  J: ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+  K: ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+  L: ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+  M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+  N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
+  O: [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+  Q: [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
+  R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+  S: [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+  T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+  U: ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  V: ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+  W: ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
+  X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+  Y: ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
+  Z: ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+  "0": [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+  "1": ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  "2": [".###.", "#...#", "....#", "..##.", ".#...", "#....", "#####"],
+  "3": ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
+  "4": ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+  "5": ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+  "6": ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
+  "7": ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+  "8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+  "9": [".###.", "#...#", "#...#", ".####", "....#", "..#..", ".##.."],
+  " ": [".....", ".....", ".....", ".....", ".....", ".....", "....."],
+  ".": [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
+  ",": [".....", ".....", ".....", ".....", ".##..", "..#..", ".#..."],
+  ":": [".....", ".##..", ".##..", ".....", ".##..", ".##..", "....."],
+  ";": [".....", ".##..", ".##..", ".....", ".##..", "..#..", ".#..."],
+  "'": ["..#..", "..#..", ".#...", ".....", ".....", ".....", "....."],
+  "-": [".....", ".....", ".....", ".###.", ".....", ".....", "....."],
+  "/": ["....#", "...#.", "...#.", "..#..", ".#...", ".#...", "#...."],
+  "%": ["##..#", "##.#.", "...#.", "..#..", ".#...", "#.##.", "#..##"],
+  "(": ["...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#."],
+  ")": [".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..."],
+  "+": [".....", "..#..", "..#..", ".###.", "..#..", "..#..", "....."],
+  "&": [".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#"],
+  "!": ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
+  "?": [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."],
 };
-function textWidth(s: string, scale: number): number {
-  return s.length * 6 * scale - scale;
-}
-function drawText(s: string, x: number, y: number, scale: number, c: RGB): void {
-  let cx = Math.round(x);
-  for (const ch of s.toUpperCase()) {
-    const g = FONT[ch] ?? FONT['?']!;
-    for (let r = 0; r < 7; r++) {
-      for (let col = 0; col < 5; col++) {
-        if (g[r]![col] === '#') fillRect(cx + col * scale, y + r * scale, scale, scale, c);
-      }
+
+function glyph(ch, x, y, s, c) {
+  const g = GLYPHS[ch];
+  if (!g) return;
+  for (let r = 0; r < 7; r++) {
+    for (let col = 0; col < 5; col++) {
+      if (g[r][col] === "#") rect(x + col * s, y + r * s, s, s, c);
     }
-    cx += 6 * scale;
   }
-}
-// Word-wrap a string to lines fitting maxWidth (at scale), at most maxLines.
-function wrapText(s: string, scale: number, maxWidth: number, maxLines: number): string[] {
-  const words = s.split(' ');
-  const lines: string[] = [];
-  let cur = '';
-  for (const w of words) {
-    const test = cur ? cur + ' ' + w : w;
-    if (textWidth(test, scale) <= maxWidth) { cur = test; continue; }
-    if (cur) lines.push(cur);
-    cur = w;
-    if (lines.length >= maxLines) break;
-  }
-  if (cur && lines.length < maxLines) lines.push(cur);
-  return lines.slice(0, maxLines);
 }
 
-// ---------- PNG encoder (zlib deflate + CRC32, stdlib only) ----------
-const CRC_TABLE: Uint32Array = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    t[n] = c >>> 0;
+function textW(str, sc) {
+  return str.length * 6 * sc - sc;
+}
+
+function drawText(str, x, y, sc, c) {
+  let cx = x;
+  for (const ch of str) {
+    glyph(ch, cx, y, sc, c);
+    cx += 6 * sc;
   }
-  return t;
-})();
-function crc32(buf: Buffer): number {
+}
+
+function wrap(str, maxW, sc) {
+  const words = str.split(" ");
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const test = cur ? cur + " " + w : w;
+    if (textW(test, sc) <= maxW) cur = test;
+    else {
+      if (cur) lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+// ---------- PNG encoder (zlib + crc32) ----------
+function crc32(buf) {
+  let table = crc32.t;
+  if (!table) {
+    table = new Int32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      table[n] = c;
+    }
+    crc32.t = table;
+  }
   let c = 0xffffffff;
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
+  for (let i = 0; i < buf.length; i++) c = table[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
-function chunk(type: string, data: Buffer): Buffer {
-  const out = Buffer.alloc(12 + data.length);
-  out.writeUInt32BE(data.length, 0);
-  out.write(type, 4, 'ascii');
-  data.copy(out, 8);
-  out.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'ascii'), data])), 8 + data.length);
-  return out;
+
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body), 0);
+  return Buffer.concat([len, body, crc]);
 }
-function encodePNG(): Buffer {
+
+function encodePNG() {
   const raw = Buffer.alloc(H * (1 + W * 3));
   for (let y = 0; y < H; y++) {
     raw[y * (1 + W * 3)] = 0;
-    Buffer.from(px.buffer, y * W * 3, W * 3).copy(raw, y * (1 + W * 3) + 1);
+    raw.set(img.subarray(y * W * 3, (y + 1) * W * 3), y * (1 + W * 3) + 1);
   }
   const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4);
-  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  ihdr.writeUInt32BE(W, 0);
+  ihdr.writeUInt32BE(H, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
+    sig,
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
   ]);
 }
 
-// ---------- the front page ----------
-fillRect(0, 0, W, H, PAPER);
+// ---------- page ----------
+rect(0, 0, W, H, PAPER);
+rect(0, 0, W, 5, INK);
+rect(0, H - 5, W, 5, INK);
+rect(0, 0, 5, H, INK);
+rect(W - 5, 0, 5, H, INK);
 
-// Masthead
-fillRect(0, 0, W, 104, NAVY);
-const mast = 'WORLD NEWS';
-drawText(mast, (W - textWidth(mast, 7)) / 2, 26, 7, WHITE);
-fillRect(0, 104, W, 6, GOLD);
-const dateline = 'SUNDAY 29 NOVEMBER 2026';
-drawText(dateline, (W - textWidth(dateline, 3)) / 2, 124, 3, RED);
-const tagline = 'THE DAY IN ONE IMAGE';
-drawText(tagline, (W - textWidth(tagline, 2)) / 2, 152, 2, GREY);
+// masthead
+const mast = "WORLD NEWS";
+drawText(mast, Math.round((W - textW(mast, 8)) / 2), 30, 8, INK);
+hline(24, 100, 976, INK, 3);
+const dateLine = "SUNDAY 29 NOVEMBER 2026";
+drawText(dateLine, Math.round((W - textW(dateLine, 2)) / 2), 112, 2, INK);
+hline(24, 134, 976, INK, 2);
 
-type Panel = {
-  tint: RGB; accent: RGB;
-  headline: string; summary: string; source: string;
-  draw: (x: number, y: number, w: number, h: number) => void;
-};
-
-const panels: Panel[] = [
+// ---------- panels ----------
+const stories = [
   {
-    tint: [232, 222, 200], accent: [178, 34, 34],
-    headline: 'SPAIN VOTES IN SNAP POLL',
-    summary: 'Snap general election: 38.7m voters, 350 seats, polls 09:00-20:00 CET.',
-    source: 'Source: Reuters',
-    draw: (x, y, w, h) => {
-      // ballot box with a slip going in, and a green check
-      fillRect(x + 30, y + 22, 150, 46, [178, 34, 34]);
-      fillRect(x + 30, y + 22, 150, 12, [255, 205, 0]);
-      fillRect(x + 88, y + 8, 34, 22, WHITE);
-      drawLine(x + 92, y + 18, x + 100, y + 26, [34, 139, 34], 4);
-      drawLine(x + 100, y + 26, x + 118, y + 8, [34, 139, 34], 4);
-      drawText('VOTA', x + 210, y + 26, 4, NAVY);
-    },
+    tint: [214, 228, 240],
+    accent: [40, 53, 147],
+    head: "SPAIN VOTES IN SNAP POLL",
+    body: "SNAP GENERAL ELECTION TODAY: 38.7M VOTERS, 350 SEATS, POLLS 09:00-20:00 CET.",
+    src: "SOURCE: REUTERS",
+    art: "ballot",
   },
   {
-    tint: [204, 228, 222], accent: [0, 105, 92],
-    headline: 'TAIWAN: KMT WINS, NUCLEAR YES',
-    summary: 'Results out early today: KMT takes 11 of 22; nuclear restart passes 62%.',
-    source: 'Source: The Economist',
-    draw: (x, y, w, h) => {
-      // rising sun over a ballot slip
-      fillCircle(x + 70, y + 44, 26, [255, 176, 0]);
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        drawLine(x + 70 + Math.cos(a) * 32, y + 44 + Math.sin(a) * 32, x + 70 + Math.cos(a) * 40, y + 44 + Math.sin(a) * 40, [255, 176, 0], 3);
-      }
-      fillRect(x + 130, y + 16, 120, 56, WHITE);
-      fillRect(x + 130, y + 16, 120, 10, [0, 105, 92]);
-      drawLine(x + 142, y + 56, x + 152, y + 66, [0, 105, 92], 4);
-      drawLine(x + 152, y + 66, x + 168, y + 44, [0, 105, 92], 4);
-    },
+    tint: [216, 234, 214],
+    accent: [46, 125, 50],
+    head: "TAIWAN: KMT WINS, NUCLEAR YES",
+    body: "RESULTS OUT EARLY TODAY: KMT TAKES 11 OF 22; NUCLEAR RESTART PASSES 62%.",
+    src: "SOURCE: THE ECONOMIST",
+    art: "bars",
   },
   {
-    tint: [244, 226, 210], accent: [150, 60, 30],
-    headline: 'BANGLADESH LOCKDOWN BEGINS',
-    summary: 'Awami League 2-day shutdown starts today; 120 guard platoons deployed.',
-    source: 'Source: The Business Standard',
-    draw: (x, y, w, h) => {
-      // roadblock barrier: two posts + striped bar
-      fillRect(x + 30, y + 16, 12, 56, [60, 60, 60]);
-      fillRect(x + 240, y + 16, 12, 56, [60, 60, 60]);
-      for (let i = 0; i < 6; i++) {
-        fillRect(x + 30 + i * 35, y + 30, 35, 18, i % 2 === 0 ? [178, 34, 34] : WHITE);
-      }
-      fillRect(x + 30, y + 66, 222, 6, [60, 60, 60]);
-    },
+    tint: [244, 226, 210],
+    accent: [150, 60, 30],
+    head: "BANGLADESH LOCKDOWN BEGINS",
+    body: "AWAMI LEAGUE 2-DAY SHUTDOWN STARTS TODAY; 120 GUARD PLATOONS DEPLOYED.",
+    src: "SOURCE: THE BUSINESS STANDARD",
+    art: "block",
   },
   {
-    tint: [214, 232, 196], accent: [46, 125, 50],
-    headline: 'DAVIS CUP FINAL TODAY',
-    summary: 'Italy host Spain in Bologna, 15:00 CET; holders chase 4th straight title.',
-    source: 'Source: The Hindu',
-    draw: (x, y, w, h) => {
-      // tennis ball with seams
-      fillCircle(x + 80, y + 44, 34, [196, 220, 60]);
-      drawLine(x + 52, y + 22, x + 66, y + 40, WHITE, 4);
-      drawLine(x + 66, y + 40, x + 52, y + 62, WHITE, 4);
-      drawLine(x + 108, y + 22, x + 94, y + 40, WHITE, 4);
-      drawLine(x + 94, y + 40, x + 108, y + 62, WHITE, 4);
-      drawText('FINAL', x + 150, y + 26, 5, [46, 125, 50]);
-    },
+    tint: [226, 238, 200],
+    accent: [104, 142, 40],
+    head: "DAVIS CUP FINAL TODAY",
+    body: "ITALY HOST SPAIN IN BOLOGNA, 15:00 CET; HOLDERS CHASE 4TH STRAIGHT TITLE.",
+    src: "SOURCE: THE HINDU",
+    art: "tennis",
   },
   {
-    tint: [222, 226, 238], accent: [40, 53, 147],
-    headline: 'QATAR GP RACE TODAY',
-    summary: 'Russell on pole for 57 laps tonight; champion Antonelli second.',
-    source: 'Source: Reuters',
-    draw: (x, y, w, h) => {
-      // checkered flag
-      fillRect(x + 28, y + 8, 6, 70, [60, 60, 60]);
-      for (let r = 0; r < 3; r++) {
-        for (let c = 0; c < 4; c++) {
-          fillRect(x + 34 + c * 16, y + 10 + r * 16, 16, 16, (r + c) % 2 === 0 ? INK : WHITE);
-        }
-      }
-      // race car
-      fillRect(x + 130, y + 46, 120, 14, [178, 34, 34]);
-      fillTriangle(x + 250, y + 46, x + 272, y + 53, x + 250, y + 60, [178, 34, 34]);
-      fillRect(x + 178, y + 36, 30, 12, INK);
-      fillRect(x + 122, y + 32, 10, 16, [178, 34, 34]);
-      fillCircle(x + 158, y + 62, 10, INK);
-      fillCircle(x + 232, y + 62, 10, INK);
-    },
+    tint: [222, 226, 238],
+    accent: [30, 40, 110],
+    head: "QATAR GP RACE TODAY",
+    body: "RUSSELL ON POLE FOR 57 LAPS TONIGHT; CHAMPION ANTONELLI SECOND.",
+    src: "SOURCE: REUTERS",
+    art: "flag",
   },
   {
-    tint: [228, 220, 240], accent: [74, 20, 140],
-    headline: 'MILLIONS HEAD HOME TODAY',
-    summary: 'Sunday set to be the busiest US travel day; TSA may screen 3m+ flyers.',
-    source: 'Source: TSA',
-    draw: (x, y, w, h) => {
-      // side-view airliner
-      fillTriangle(x + 46, y + 40, x + 66, y + 12, x + 76, y + 40, [40, 53, 147]);
-      fillRect(x + 40, y + 40, 200, 16, [40, 53, 147]);
-      fillTriangle(x + 240, y + 40, x + 268, y + 48, x + 240, y + 56, [40, 53, 147]);
-      fillTriangle(x + 36, y + 40, x + 18, y + 48, x + 36, y + 56, [40, 53, 147]);
-      fillTriangle(x + 128, y + 52, x + 168, y + 78, x + 108, y + 52, [30, 40, 120]);
-      for (let i = 0; i < 5; i++) fillRect(x + 62 + i * 28, y + 44, 14, 6, WHITE);
-    },
+    tint: [232, 224, 242],
+    accent: [74, 20, 140],
+    head: "MILLIONS HEAD HOME TODAY",
+    body: "SUNDAY SET TO BE THE BUSIEST US TRAVEL DAY; TSA MAY SCREEN 3M+ FLYERS.",
+    src: "SOURCE: TSA",
+    art: "plane",
   },
 ];
 
-const MX = 24, MY = 170, GW = 16, GH = 14;
-const PW = (W - 2 * MX - GW) / 2, PH = 259;
-for (let i = 0; i < panels.length; i++) {
-  const p = panels[i]!;
-  const px0 = MX + (i % 2) * (PW + GW);
-  const py0 = MY + Math.floor(i / 2) * (PH + GH);
-  fillRect(px0, py0, PW, PH, WHITE);
-  // border
-  fillRect(px0, py0, PW, 2, BORDER); fillRect(px0, py0 + PH - 2, PW, 2, BORDER);
-  fillRect(px0, py0, 2, PH, BORDER); fillRect(px0 + PW - 2, py0, 2, PH, BORDER);
-  // illustration strip
-  fillRect(px0 + 2, py0 + 2, PW - 4, 88, p.tint);
-  fillRect(px0 + 2, py0 + 88, PW - 4, 4, p.accent);
-  p.draw(px0 + 2, py0 + 2, PW - 4, 88);
-  // headline
-  const hl = wrapText(p.headline, 3, PW - 28, 2);
-  hl.forEach((line, li) => drawText(line, px0 + 14, py0 + 108 + li * 26, 3, INK));
-  // summary
-  const sm = wrapText(p.summary, 2, PW - 28, 3);
-  sm.forEach((line, li) => drawText(line, px0 + 14, py0 + 108 + hl.length * 26 + 10 + li * 18, 2, BODY));
-  // source
-  drawText(p.source, px0 + 14, py0 + PH - 26, 2, GREY);
+function drawArt(kind, ax, ay, aw, ah, accent) {
+  const cx = ax + Math.round(aw / 2);
+  const cy = ay + Math.round(ah / 2);
+  if (kind === "ballot") {
+    rect(cx - 75, cy - 6, 150, 40, accent);
+    rect(cx - 38, cy - 13, 76, 8, PAPER);
+    rect(cx - 30, cy - 38, 60, 26, [255, 255, 255]);
+    line(cx - 22, cy - 27, cx - 10, cy - 18, [46, 125, 50], 4);
+    line(cx - 10, cy - 18, cx + 18, cy - 34, [46, 125, 50], 4);
+  } else if (kind === "bars") {
+    hline(cx - 105, cy + 26, 210, INK, 2);
+    rect(cx - 96, cy - 8, 46, 34, accent);
+    rect(cx - 22, cy - 24, 46, 50, accent);
+    rect(cx + 52, cy + 8, 46, 18, accent);
+  } else if (kind === "block") {
+    rect(cx - 102, cy - 28, 12, 56, INK);
+    rect(cx + 90, cy - 28, 12, 56, INK);
+    for (let i = 0; i < 6; i++) {
+      rect(cx - 90 + i * 32, cy - 18, 32, 15, i % 2 === 0 ? [178, 34, 34] : [255, 255, 255]);
+    }
+    rect(cx - 102, cy + 16, 204, 6, INK);
+  } else if (kind === "tennis") {
+    circle(cx - 52, cy, 32, [196, 214, 90]);
+    ring(cx - 52, cy, 32, 3, [120, 140, 40]);
+    line(cx - 74, cy - 14, cx - 38, cy + 14, [255, 255, 255], 3);
+    ring(cx + 58, cy - 4, 26, 4, INK);
+    line(cx + 38, cy - 4, cx + 78, cy - 4, [205, 205, 205], 1);
+    line(cx + 58, cy - 24, cx + 58, cy + 16, [205, 205, 205], 1);
+    line(cx + 58, cy + 22, cx + 58, cy + 34, INK, 4);
+  } else if (kind === "flag") {
+    vline(cx - 104, cy - 28, 56, INK, 4);
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 4; c++) {
+        rect(cx - 99 + c * 19, cy - 28 + r * 19, 19, 19, (r + c) % 2 === 0 ? INK : [255, 255, 255]);
+      }
+    }
+    rect(cx - 8, cy + 8, 104, 14, [178, 34, 34]);
+    tri(cx + 96, cy + 8, cx + 118, cy + 15, cx + 96, cy + 22, [178, 34, 34]);
+    rect(cx + 14, cy - 4, 32, 12, INK);
+    circle(cx + 16, cy + 26, 10, INK);
+    circle(cx + 78, cy + 26, 10, INK);
+  } else if (kind === "plane") {
+    rect(cx - 98, cy - 7, 190, 16, accent);
+    tri(cx + 92, cy - 7, cx + 122, cy + 1, cx + 92, cy + 9, accent);
+    tri(cx - 98, cy - 7, cx - 98, cy - 30, cx - 70, cy - 7, accent);
+    tri(cx - 20, cy + 9, cx + 20, cy + 32, cx - 48, cy + 9, [30, 40, 120]);
+    for (let i = 0; i < 5; i++) rect(cx - 72 + i * 30, cy - 2, 14, 6, [255, 255, 255]);
+  }
 }
 
-// Footer
-const foot = 'Sources: Reuters - The Economist - The Business Standard - The Hindu - TSA';
-drawText(foot, (W - textWidth(foot, 2)) / 2, 992, 2, GREY);
+function drawPanel(x, y, w, h, s) {
+  rect(x, y, w, h, s.tint);
+  rect(x, y, w, 6, s.accent);
+  hline(x, y + h - 1, w, RULE, 1);
+  vline(x, y, h, RULE, 1);
+  vline(x + w - 1, y, h, RULE, 1);
+  hline(x, y, w, RULE, 1);
+  const headLines = wrap(s.head, w - 32, 2).slice(0, 2);
+  let ty = y + 20;
+  for (const ln of headLines) {
+    drawText(ln, x + 16, ty, 2, INK);
+    ty += 17;
+  }
+  rect(x + 16, ty + 1, 96, 3, s.accent);
+  const bodyLines = wrap(s.body, w - 32, 1).slice(0, 3);
+  let sy = ty + 8;
+  for (const ln of bodyLines) {
+    drawText(ln, x + 16, sy, 1, [58, 56, 50]);
+    sy += 10;
+  }
+  const ax = x + 16;
+  const ay = y + h - 88;
+  const aw = w - 32;
+  const ah = 58;
+  hline(ax, ay - 6, aw, RULE, 1);
+  drawArt(s.art, ax, ay, aw, ah, s.accent);
+  drawText(s.src, x + 16, y + h - 20, 1, SOFT);
+}
+
+const GX = 24;
+const GY = 146;
+const PW = 480;
+const PH = 260;
+const GAPX = 16;
+const GAPY = 12;
+for (let i = 0; i < 6; i++) {
+  const col = i % 2;
+  const row = Math.floor(i / 2);
+  drawPanel(GX + col * (PW + GAPX), GY + row * (PH + GAPY), PW, PH, stories[i]);
+}
+
+// footer
+const foot = "SOURCES: REUTERS - THE ECONOMIST - THE BUSINESS STANDARD - THE HINDU - TSA";
+drawText(foot, Math.round((W - textW(foot, 1)) / 2), 962, 1, SOFT);
 
 // ---------- write ----------
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-mkdirSync(outDir, { recursive: true });
-const png = encodePNG();
-writeFileSync(join(outDir, 'entry.png'), png);
-console.error(`wrote entry.png: ${png.length} bytes, ${W}x${H}`);
+const here = dirname(fileURLToPath(import.meta.url));
+const outDir = process.env.MAKEFUN_OUTPUT_DIR;
+const target = outDir ? join(outDir, "entry.png") : join(here, "entry.png");
+writeFileSync(target, encodePNG());
+console.log("wrote", target);
